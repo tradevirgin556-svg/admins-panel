@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ANYTIME ADMIN PANEL</title>
+<style>
+  body { font-family: Arial, sans-serif; background: linear-gradient(135deg,#03642b,#089432); color:#fff; margin:0; padding:0; }
+  .container { width:95%; max-width:450px; margin:18px auto; background:rgba(255,255,255,0.08); padding:14px; border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,0.25); }
+  h2,h3{text-align:center;margin:8px 0;}
+  input, button, select, textarea { width:100%; padding:10px; margin:6px 0; border:none; border-radius:8px; font-size:1rem; box-sizing:border-box; }
+  input, select, textarea { background:#fff; color:#000; }
+  button { background:#0b6e2d; color:#fff; cursor:pointer; }
+  button:hover { background:#045a22; }
+  table { width:100%; border-collapse:collapse; margin-top:12px; font-size:0.95rem; background:rgba(255,255,255,0.03); }
+  th, td { padding:8px; text-align:left; border-bottom:1px solid rgba(255,255,255,0.12); vertical-align:middle; }
+  td input[type="number"] { width:100px; padding:6px; }
+  .hidden { display:none; }
+  .nav { display:flex; gap:8px; justify-content:space-around; flex-wrap:wrap; margin-top:8px; }
+  .taskBox { background:rgba(255,255,255,0.08); padding:10px; border-radius:8px; margin-bottom:8px; word-break:break-all; }
+  .small { font-size:0.85rem; opacity:0.95; }
+  .link { color:#fff; text-decoration:underline; }
+  .row { display:flex; gap:8px; }
+  @media (max-width:420px) { .row { flex-direction:column; } td input[type="number"] { width:100%; } }
+</style>
+</head>
+<body>
+
+<div class="container" id="adminLogin">
+  <h2>Admin Login</h2>
+  <input id="adminUser" placeholder="Username" autocomplete="username">
+  <input id="adminPass" type="password" placeholder="Password" autocomplete="current-password">
+  <button onclick="adminLogin()">Login</button>
+  <p class="small">Username: <b>admin</b> &nbsp; Password: <b>1234</b> (change in code)</p>
+</div>
+
+<div class="container hidden" id="dashboard">
+  <h2>ANYTIME ADMIN PANEL (ADMIN KWIZERA & LAWRENCE)</h2>
+
+  <div class="nav">
+    <button onclick="showSection('users')">Users</button>
+    <button onclick="showSection('tasks')">Tasks</button>
+    <button onclick="showSection('addUser')">Add User</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <!-- USERS -->
+  <div id="users" class="section">
+    <h3>All Users</h3>
+    <table id="userTable">
+      <tr><th>Name</th><th>Phone</th><th style="width:120px">Balance</th><th>Action</th></tr>
+    </table>
+    <p id="usersEmpty" class="small hidden">No users found.</p>
+  </div>
+
+  <!-- ADD USER -->
+  <div id="addUser" class="section hidden">
+    <h3>Add / Edit User</h3>
+    <input id="newName" placeholder="Full name">
+    <input id="newPhone" placeholder="Phone (unique)">
+    <input id="newBalance" type="number" placeholder="Balance (e.g., 0)">
+    <button onclick="saveNewUser()">Save User</button>
+    <p class="small">If a user with that phone exists, it will be overwritten.</p>
+  </div>
+
+  <!-- TASKS -->
+  <div id="tasks" class="section hidden">
+    <h3>Submitted Tasks</h3>
+    <div id="taskList"></div>
+    <p id="tasksEmpty" class="small hidden">No tasks submitted yet.</p>
+  </div>
+
+  <div style="text-align:center;margin-top:10px;" class="small">
+    <button onclick="clearDemoData()" style="width:auto;padding:8px 12px;background:#b32b2b">Clear demo data</button>
+  </div>
+</div>
+
+<script>
+/* ----------------------------
+   Configuration / constants
+   ---------------------------- */
+const ADMIN_USER = "admin";
+const ADMIN_PASS = "1234"; // change before production
+const USER_PREFIX = "any_user:"; // all user keys start with this
+const TASKS_KEY = "any_tasks";   // tasks array is stored here
+
+/* ----------------------------
+   Utilities
+   ---------------------------- */
+function safeParse(json) {
+  try { return JSON.parse(json); } catch (e) { return null; }
+}
+
+function adminLogin() {
+  const u = document.getElementById('adminUser').value.trim();
+  const p = document.getElementById('adminPass').value.trim();
+  if (u === ADMIN_USER && p === ADMIN_PASS) {
+    document.getElementById('adminLogin').classList.add('hidden');
+    document.getElementById('dashboard').classList.remove('hidden');
+    ensureDemoData(); // helpful on fresh publish
+    loadUsers();
+    loadTasks();
+    showSection('users');
+  } else {
+    alert("Invalid credentials!");
+  }
+}
+
+function logout() {
+  document.getElementById('dashboard').classList.add('hidden');
+  document.getElementById('adminLogin').classList.remove('hidden');
+}
+
+/* ----------------------------
+   Users: load / render / update
+   ---------------------------- */
+function loadUsers() {
+  const table = document.getElementById('userTable');
+  table.innerHTML = "<tr><th>Name</th><th>Phone</th><th style='width:120px'>Balance</th><th>Action</th></tr>";
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (typeof k === "string" && k.startsWith(USER_PREFIX)) keys.push(k);
+  }
+  // sort for consistent order (by phone)
+  keys.sort();
+
+  if (keys.length === 0) {
+    document.getElementById('usersEmpty').classList.remove('hidden');
+  } else {
+    document.getElementById('usersEmpty').classList.add('hidden');
+    keys.forEach(key => {
+      const raw = localStorage.getItem(key);
+      const u = safeParse(raw);
+      if (!u || !u.phone || !u.name) return; // skip invalid
+      const row = document.createElement('tr');
+      const phone = u.phone;
+      const balanceVal = (typeof u.balance === 'number') ? u.balance : (u.balance ? Number(u.balance) : 0);
+      row.innerHTML = `
+        <td>${escapeHtml(u.name)}</td>
+        <td>${escapeHtml(phone)}</td>
+        <td><input type="number" id="bal_${phone}" value="${balanceVal}"></td>
+        <td>
+          <div style="display:flex;gap:6px;">
+            <button onclick="updateBalance('${phone}')">Save</button>
+            <button onclick="editUser('${phone}')" style="background:#2d6bb3">Edit</button>
+            <button onclick="deleteUser('${phone}')" style="background:#b32b2b">Delete</button>
+          </div>
+        </td>
+      `;
+      table.appendChild(row);
+    });
+  }
+}
+
+function updateBalance(phone) {
+  const key = USER_PREFIX + phone;
+  const raw = localStorage.getItem(key);
+  const userData = safeParse(raw);
+  if (!userData) return alert("User data not found or corrupted.");
+  const input = document.getElementById(`bal_${phone}`);
+  let newBal = parseInt(input.value || "0", 10);
+  if (Number.isNaN(newBal)) newBal = 0;
+  userData.balance = newBal;
+  localStorage.setItem(key, JSON.stringify(userData));
+  alert("Balance updated!");
+  loadUsers();
+}
+
+function saveNewUser() {
+  const name = document.getElementById('newName').value.trim();
+  const phone = document.getElementById('newPhone').value.trim();
+  let balance = parseInt(document.getElementById('newBalance').value || "0", 10);
+  if (!name || !phone) return alert("Please provide name and phone.");
+  if (Number.isNaN(balance)) balance = 0;
+  const key = USER_PREFIX + phone;
+  const userObj = { name, phone, balance };
+  localStorage.setItem(key, JSON.stringify(userObj));
+  alert("User saved.");
+  // clear inputs
+  document.getElementById('newName').value = "";
+  document.getElementById('newPhone').value = "";
+  document.getElementById('newBalance').value = "";
+  loadUsers();
+  showSection('users');
+}
+
+function editUser(phone) {
+  const key = USER_PREFIX + phone;
+  const userData = safeParse(localStorage.getItem(key));
+  if (!userData) return alert("User not found.");
+  document.getElementById('newName').value = userData.name || "";
+  document.getElementById('newPhone').value = userData.phone || "";
+  document.getElementById('newBalance').value = (userData.balance || 0);
+  showSection('addUser');
+}
+
+function deleteUser(phone) {
+  if (!confirm("Delete user " + phone + " ?")) return;
+  const key = USER_PREFIX + phone;
+  localStorage.removeItem(key);
+  loadUsers();
+}
+
+/* ----------------------------
+   Tasks: load / render / actions
+   ---------------------------- */
+function loadTasks() {
+  const div = document.getElementById('taskList');
+  div.innerHTML = '';
+  const tasks = safeParse(localStorage.getItem(TASKS_KEY)) || [];
+  if (!Array.isArray(tasks) || tasks.length === 0) {
+    document.getElementById('tasksEmpty').classList.remove('hidden');
+    return;
+  }
+  document.getElementById('tasksEmpty').classList.add('hidden');
+  tasks.forEach((t, i) => {
+    // validate minimal shape
+    const user = t.user || "unknown";
+    const plan = t.plan || "—";
+    const links = Array.isArray(t.links) ? t.links : (t.links ? [t.links] : []);
+    const box = document.createElement('div');
+    box.className = "taskBox";
+    box.innerHTML = `
+      <p><b>User:</b> ${escapeHtml(user)}</p>
+      <p><b>Plan:</b> ${escapeHtml(plan)}</p>
+      <p><b>Links:</b></p>
+      ${links.length ? links.map(l => `<a class="link" href="${escapeUrl(l)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l)}</a><br>`).join('') : '<span class="small">No links</span>'}
+      <div style="margin-top:8px;display:flex;gap:8px;">
+        <button onclick="approveTask(${i})" style="background:#2d6bb3">Approve</button>
+        <button onclick="removeTask(${i})" style="background:#b32b2b">Remove</button>
+      </div>
+    `;
+    div.appendChild(box);
+  });
+}
+
+function approveTask(index) {
+  const tasks = safeParse(localStorage.getItem(TASKS_KEY)) || [];
+  if (!tasks[index]) return alert("Task not found.");
+  tasks[index].approved = true;
+  localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+  alert("Task marked approved.");
+  loadTasks();
+}
+
+function removeTask(index) {
+  if (!confirm("Remove this task?")) return;
+  const tasks = safeParse(localStorage.getItem(TASKS_KEY)) || [];
+  tasks.splice(index,1);
+  localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+  loadTasks();
+}
+
+/* ----------------------------
+   Demo data / helpers
+   ---------------------------- */
+function ensureDemoData() {
+  // Only populate demo data if no users and no tasks exist
+  const existingUsers = Object.keys(localStorage).some(k => k.startsWith(USER_PREFIX));
+  const existingTasks = !!localStorage.getItem(TASKS_KEY);
+  if (!existingUsers) {
+    const demoUsers = [
+      { name: "John Doe", phone: "0751000001", balance: 10000 },
+      { name: "Jane M", phone: "0751000002", balance: 2500 }
+    ];
+    demoUsers.forEach(u => localStorage.setItem(USER_PREFIX + u.phone, JSON.stringify(u)));
+  }
+  if (!existingTasks) {
+    const demoTasks = [
+      { user: "John Doe", plan: "Starter", links: ["https://example.com/proof1.jpg"] },
+      { user: "Jane M", plan: "Premium", links: ["https://example.com/proof2.jpg", "https://example.com/proof2b.jpg"] }
+    ];
+    localStorage.setItem(TASKS_KEY, JSON.stringify(demoTasks));
+  }
+}
+
+function clearDemoData() {
+  if (!confirm("Clear all app data (users + tasks) from localStorage?")) return;
+  // remove namespaced keys
+  const toRemove = [];
+  for (let i=0;i<localStorage.length;i++){
+    const k = localStorage.key(i);
+    if (typeof k === "string" && (k.startsWith(USER_PREFIX) || k === TASKS_KEY)) toRemove.push(k);
+  }
+  toRemove.forEach(k => localStorage.removeItem(k));
+  alert("App data cleared.");
+  loadUsers();
+  loadTasks();
+}
+
+/* ----------------------------
+   Small utilities to protect output
+   ---------------------------- */
+function escapeHtml(str) {
+  if (str === undefined || str === null) return "";
+  return String(str).replace(/[&<>"]/g, function(s) {
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[s];
+  });
+}
+function escapeUrl(u) {
+  try {
+    const x = new URL(u);
+    return x.href;
+  } catch(e) {
+    // If not valid, return a safe about:blank
+    return "about:blank";
+  }
+}
+
+/* ----------------------------
+   Initialize UI (keep login shown)
+   ---------------------------- */
+document.addEventListener('DOMContentLoaded', () => {
+  // nothing auto-logged — require admin to sign in
+});
+
+/* ----------------------------
+   Quick helper for sections
+   ---------------------------- */
+function showSection(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.add('hidden'));
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('hidden');
+}
+</script>
+
+</body>
+</html>
